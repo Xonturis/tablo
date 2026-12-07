@@ -18,6 +18,7 @@ import {
   selectedTexts,
   topLevel,
 } from "./edit";
+import { type FontEntry, isCustomFont } from "./fonts";
 
 const SIZE_PRESETS = [12, 14, 16, 20, 24, 28, 36, 48, 64, 96];
 const isLinear = (e: El) => e.type === "arrow" || e.type === "line" || e.type === "freedraw";
@@ -78,7 +79,7 @@ function NumField(props: {
   );
 }
 
-export function ToolsPanel({ api }: { api: Api }) {
+export function ToolsPanel({ api, fonts = [], onManageFonts }: { api: Api; fonts?: FontEntry[]; onManageFonts?: () => void }) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [collapsed, setCollapsed] = useState(false);
   const [gap, setGap] = useState(20);
@@ -194,9 +195,25 @@ export function ToolsPanel({ api }: { api: Api }) {
           </div>
           <label className="tt-field wide">
             <span>Font</span>
-            <select value={fontFamily ?? ""} onChange={(e) => setText({ fontFamily: Number(e.target.value) as never })} aria-label="Font">
+            <select
+              value={fontFamily ?? ""}
+              onChange={(e) => {
+                if (e.target.value === "add") return onManageFonts?.();
+                setText({ fontFamily: Number(e.target.value) as never });
+              }}
+              aria-label="Font"
+            >
               {fontFamily === null && <option value="">mixed</option>}
               {FONTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              {fonts.length > 0 && (
+                <optgroup label="Added to this project">
+                  {fonts.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </optgroup>
+              )}
+              {fontFamily !== null && isCustomFont(fontFamily) && !fonts.some((f) => f.id === fontFamily) && (
+                <option value={fontFamily}>(removed font)</option>
+              )}
+              {onManageFonts && <option value="add">Add a font…</option>}
             </select>
           </label>
           <div className="tt-row">

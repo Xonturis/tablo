@@ -48,7 +48,7 @@ export function Home({ notice }: { notice?: string }) {
     await doc.ready;
     doc.setName(entry.name);
     let errors: string[] = [];
-    if (projectFile) importProjectFile(doc, projectFile);
+    if (projectFile) await importProjectFile(doc, projectFile);
     else errors = (await importBoards(doc, list)).errors;
     if (doc.listBoards().length === 0) doc.createBoard("Board 1");
     if (errors.length) setMessage(`Some files could not be imported: ${errors.join("; ")}`);

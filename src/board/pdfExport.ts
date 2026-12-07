@@ -12,6 +12,7 @@ import { exportToSvg, getCommonBounds } from "@excalidraw/excalidraw";
 import type { BinaryFiles } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, ExcalidrawFrameLikeElement, NonDeletedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { jsPDF as JsPDF } from "jspdf";
+import { customIdFromFamily, fontFamilyName, loadedFont, readCoverage } from "./fonts";
 
 type El = NonDeletedExcalidrawElement;
 
@@ -71,15 +72,29 @@ function elementsForFrame(all: readonly El[], frame: ExcalidrawFrameLikeElement)
 }
 
 const FALLBACKS = ["Liberation", "DejaVuSans"];
+// A font is named by a key: a file in public/pdf-fonts ("Liberation"), or "custom:<id>" for a
+// font imported into the project (see fonts.ts).
+const customKey = (id: number) => `custom:${id}`;
+const customId = (key: string) => (key.startsWith("custom:") ? Number(key.slice(7)) : null);
 /** Name of a font inside the PDF: unique, so it never collides with the PDF's built-in Helvetica etc. */
-const pdfFontName = (file: string) => `Tablo-${file}`;
+const pdfFontName = (key: string) => {
+  const id = customId(key);
+  // imported fonts keep their page name: svg2pdf measures text with the browser, which has them
+  return id !== null ? fontFamilyName(id) : `Tablo-${key}`;
+};
 
 const fontData = new Map<string, Promise<string>>();
 /**
  * Load a font file: returns it as base64 for jsPDF, and also adds it to the page under its PDF
  * name, because svg2pdf measures text with the browser (to place centred and mixed-font text).
  */
-function loadFont(file: string): Promise<string> {
+function loadFont(key: string): Promise<string> {
+  const id = customId(key);
+  if (id !== null) {
+    const f = loadedFont(id);
+    return f && f.record.format === "truetype" ? Promise.resolve(f.record.data) : Promise.reject(new Error("not embeddable"));
+  }
+  const file = key;
   if (!fontData.has(file)) {
     const p = fetch(new URL(`pdf-fonts/${file}.ttf`, document.baseURI)).then(async (r) => {
       if (!r.ok) throw new Error(`font ${file} not found`);
@@ -101,7 +116,7 @@ function loadFont(file: string): Promise<string> {
   return fontData.get(file)!;
 }
 
-type Coverage = Map<string, Uint32Array>; // font file -> sorted [start, end, start, end...]
+type Coverage = Map<string, Uint32Array>; // font key -> sorted [start, end, start, end...]
 let coverage: Promise<Coverage> | null = null;
 function loadCoverage(): Promise<Coverage> {
   coverage ??= fetch(new URL("pdf-fonts/coverage.json", document.baseURI))
@@ -114,8 +129,17 @@ function loadCoverage(): Promise<Coverage> {
   return coverage;
 }
 
-function covers(cov: Coverage, file: string, cp: number) {
-  const r = cov.get(file);
+/** Characters of an imported font, read from the font file once. Empty if it can't be embedded. */
+function customCoverage(cov: Coverage, key: string) {
+  if (!cov.has(key)) {
+    const f = loadedFont(customId(key)!);
+    cov.set(key, (f && f.record.format === "truetype" && readCoverage(f.bytes)) || new Uint32Array());
+  }
+  return cov.get(key)!;
+}
+
+function covers(cov: Coverage, key: string, cp: number) {
+  const r = customId(key) !== null ? customCoverage(cov, key) : cov.get(key);
   if (!r) return false;
   let lo = 0, hi = r.length / 2 - 1;
   while (lo <= hi) {
@@ -134,9 +158,14 @@ function registerFont(doc: JsPDF, file: string, done: Map<string, Promise<boolea
       file,
       loadFont(file).then(
         (data) => {
-          doc.addFileToVFS(`${file}.ttf`, data);
-          doc.addFont(`${file}.ttf`, pdfFontName(file), "normal");
-          return true;
+          const vfsName = `${file.replace(/\W/g, "-")}.ttf`;
+          try {
+            doc.addFileToVFS(vfsName, data);
+            doc.addFont(vfsName, pdfFontName(file), "normal");
+            return true;
+          } catch {
+            return false; // a font jsPDF can't read: the text goes in as an image instead
+          }
         },
         () => false,
       ),
@@ -154,7 +183,18 @@ async function prepareText(svg: SVGSVGElement, doc: JsPDF, done: Map<string, Pro
   for (const t of Array.from(svg.querySelectorAll("text"))) {
     const cssFamily = t.getAttribute("font-family") || "";
     const first = cssFamily.split(",")[0].trim().replace(/^["']|["']$/g, "");
-    const chain = [...new Set([FONT_FILES[first] ?? "Liberation", ...FALLBACKS])];
+    const custom = customIdFromFamily(first);
+    if (custom !== null) {
+      // An imported font that can't go into the PDF as text (not TrueType, or not loaded):
+      // keep its look by placing the line as an image.
+      const f = loadedFont(custom);
+      if (!f || f.record.format !== "truetype" || !customCoverage(cov, customKey(custom)).length) {
+        await textToImage(t, cssFamily);
+        continue;
+      }
+    }
+    const own = custom !== null ? customKey(custom) : (FONT_FILES[first] ?? "Liberation");
+    const chain = [...new Set([own, ...FALLBACKS])];
     const text = t.textContent ?? "";
     const runs: { file: string | null; text: string }[] = [];
     for (const ch of text) {

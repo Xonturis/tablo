@@ -6,9 +6,11 @@
 //             elements: Y.Map<elementId, ExcalidrawElement>,   // plain JSON objects
 //             files:    Y.Map<fileId, BinaryFileData>          // images (data URLs)
 //           }>
+//   fonts:  Y.Map<fontId, FontRecord>    // fonts imported by users (see board/fonts.ts)
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { randomId } from "./library";
+import type { FontRecord } from "../board/fonts";
 
 export type BoardMap = Y.Map<unknown>;
 export type ElementsMap = Y.Map<Record<string, unknown>>;
@@ -22,12 +24,33 @@ export class ProjectDoc {
   readonly ready: Promise<unknown>;
   readonly meta: Y.Map<unknown>;
   readonly boards: Y.Map<BoardMap>;
+  readonly fonts: Y.Map<FontRecord>;
 
   constructor(readonly id: string) {
     this.persistence = new IndexeddbPersistence(`tablo-project-${id}`, this.doc);
     this.ready = this.persistence.whenSynced;
     this.meta = this.doc.getMap("meta");
     this.boards = this.doc.getMap<BoardMap>("boards");
+    this.fonts = this.doc.getMap<FontRecord>("fonts");
+  }
+
+  addFont(font: FontRecord) {
+    this.fonts.set(String(font.id), font);
+  }
+
+  removeFont(id: number) {
+    this.fonts.delete(String(id));
+  }
+
+  /** How many texts (on all boards) use a font. */
+  fontUsage(id: number): number {
+    let n = 0;
+    this.boards.forEach((b) =>
+      (b.get("elements") as ElementsMap | undefined)?.forEach((e) => {
+        if (!e.isDeleted && e.type === "text" && e.fontFamily === id) n++;
+      }),
+    );
+    return n;
   }
 
   get name(): string {

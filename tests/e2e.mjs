@@ -149,6 +149,27 @@ try {
   await draw(A, "d", 500, 550, 650, 700);
   check("Alice's edit reaches Bob", (await same(A, B, 15000)) && (await boards(B))[0].count === 3);
 
+  // An imported font reaches the collaborator with the texts that use it
+  await A.click("button:has-text('Fonts…')");
+  await A.setInputFiles('input[aria-label="Font files"]', join(root, "tests/fixtures/fonts/Caladea-Regular.ttf"));
+  await A.waitForSelector(".font-list li:not(.empty)");
+  await A.click(".fonts-dialog button:has-text('Close')");
+  await A.click(".board-row >> nth=1 >> .board-open");
+  await sleep(1000);
+  await A.mouse.click(1300, 860);
+  await A.keyboard.press("Control+a");
+  await sleep(300);
+  const fontId = await A.$eval('select[aria-label="Font"] optgroup option', (o) => o.value);
+  await A.selectOption('select[aria-label="Font"]', fontId);
+  await A.keyboard.press("Escape");
+  const bobHasFont = await waitFor(() => B.evaluate((id) => [...document.fonts].some((f) => f.family === `TabloFont${id}` && f.status === "loaded"), fontId), 20000);
+  await B.click("button:has-text('Fonts…')");
+  const bobFonts = await B.textContent(".font-list");
+  check("an imported font reaches the collaborator, with the texts using it", bobHasFont && /Caladea/.test(bobFonts) && /used by \d+ texts/.test(bobFonts), bobFonts);
+  await B.click(".fonts-dialog button:has-text('Close')");
+  await A.click(".board-row >> nth=0 >> .board-open");
+  await sleep(500);
+
   await B.click("button:has-text('Share link…')");
   await B.click("button:has-text('Stop sharing on this device')");
   check("Bob disconnects", await waitFor(async () => /nobody else/.test(await status(A)), 20000));

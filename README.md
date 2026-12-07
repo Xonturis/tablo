@@ -53,6 +53,17 @@ site, use *Back up project* on one and *Import* on the other.
   with an exact gap, *Same width* / *Same height*, *Box around* the selection, and *Use for
   new text / shapes* to make the current values the default. Text inside shapes re-wraps
   and the shape grows to fit.
+- **Your own fonts** (*Fonts…* in the sidebar, or *Add a font…* in the Tablo tools font
+  menu): add `.ttf`, `.otf`, `.woff` or `.woff2` files (up to 5 MB each). They are stored in
+  the project, so collaborators receive them with the boards, offline included, and they
+  travel with *Export board* and *Back up project*. Only add fonts whose licence allows
+  sharing them (Google Fonts and other SIL Open Font License fonts do). In PDF exports a
+  `.ttf` font is embedded as selectable text (with the same fallbacks for missing
+  characters); other formats are placed as high-resolution images. Outside Tablo (for
+  example the `.excalidraw` file opened on excalidraw.com) these texts show in a standard
+  font. Under the hood: Excalidraw has no official way to add fonts, so Tablo registers them
+  in Excalidraw's font table (`src/board/fonts.ts`); check this still works after upgrading
+  Excalidraw (the tests cover it).
 - **AI assistant** (✨ AI, top right of the board): see below.
 - **Share project…**: asks for your name (shown next to your cursor), then gives you a link.
   Anyone with the link can see and edit **every board in that project**. Treat it like a password.
@@ -176,7 +187,8 @@ on a network that blocks direct connections; if coturn (`turnserver`) is install
 checks that setting up a relay in the app gets the project through. `npm run test:tools` checks the Tablo tools panel and the AI
 assistant against a stand-in AI server (no real model or key needed).
 `npm run test:e2e` builds the app and drives two separate browser profiles ("Alice" and "Bob")
-through: importing a board, sharing, live edits both ways, edits made while disconnected,
+through: importing a board, sharing, live edits both ways, an imported font reaching the
+collaborator, edits made while disconnected,
 merging, reload, and deleting a board someone else is viewing. It runs entirely on your
 machine (it starts its own Nostr relay). It uses your installed Google Chrome; set
 `CHROMIUM_PATH` to use another Chromium.
@@ -193,6 +205,7 @@ machine (it starts its own Nostr relay). It uses your installed Google Chrome; s
 | `src/board/importExport.ts` | `.excalidraw` import/export, project backups |
 | `src/board/pdfExport.ts`, `src/ui/PdfDialog.tsx` | Frame → PDF export |
 | `src/board/ToolsPanel.tsx`, `src/board/edit.ts` | Tablo tools panel, scene editing helpers |
+| `src/board/fonts.ts`, `src/ui/FontsDialog.tsx` | Fonts imported into a project |
 | `src/ai/`, `src/board/AiPanel.tsx`, `src/ui/AiSettingsDialog.tsx` | AI connection and assistant |
 | `src/ui/` | Home page, project view, dialogs, styles |
 | `tests/e2e.mjs`, `tests/tools-ai.mjs`, `tests/network.mjs` | End-to-end tests |
@@ -210,6 +223,7 @@ machine (it starts its own Nostr relay). It uses your installed Google Chrome; s
   y-indexeddb (MIT), Trystero (MIT), jsPDF (MIT) and svg2pdf.js (MIT).
   The embedded fonts are Excalidraw's (SIL Open Font License, MIT for Comic Shanns), plus
   DejaVu Sans as a fallback in PDFs (Bitstream Vera license, see `public/pdf-fonts/`).
+  The tests use the Caladea font (Apache License 2.0, see `tests/fixtures/fonts/`).
 - The **Tablo tools** panel is inspired by the
   [Obsidian Excalidraw plugin](https://github.com/zsviczian/obsidian-excalidraw-plugin) by
   Zsolt Viczián (zsviczian) and its community scripts (exact font size and family, set

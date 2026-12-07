@@ -10,6 +10,7 @@ import {
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement, ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
+import { fontStack, isCustomFont } from "./fonts";
 
 export type Api = ExcalidrawImperativeAPI;
 export type El = ExcalidrawElement;
@@ -26,7 +27,7 @@ const FONT_STACKS: Record<number, string> = {
 let measureCtx: CanvasRenderingContext2D | null = null;
 function textWidth(text: string, fontSize: number, fontFamily: number) {
   measureCtx ??= document.createElement("canvas").getContext("2d")!;
-  measureCtx.font = `${fontSize}px ${FONT_STACKS[fontFamily] ?? FONT_STACKS[5]}`;
+  measureCtx.font = `${fontSize}px ${FONT_STACKS[fontFamily] ?? (isCustomFont(fontFamily) ? fontStack(fontFamily) : FONT_STACKS[5])}`;
   return measureCtx.measureText(text).width;
 }
 

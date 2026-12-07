@@ -20,6 +20,7 @@ import type { ElementsMap, FilesMap, ProjectDoc } from "../store/project";
 import { colorFor } from "../store/library";
 import type { P2PSync } from "../sync/p2p";
 import { ToolsPanel } from "./ToolsPanel";
+import { useProjectFonts } from "./fonts";
 import { AiPanel } from "./AiPanel";
 import { loadAiSettings } from "../ai/client";
 import { textToMermaid } from "../ai/assistant";
@@ -73,9 +74,12 @@ type Props = {
   sync: P2PSync | null;
   /** Called with the ids of the selected elements whenever the selection changes. */
   onSelectionChange?: (ids: string[]) => void;
+  /** Open the project's fonts dialog. */
+  onManageFonts?: () => void;
 };
 
-export function BoardCanvas({ project, boardId, sync, onSelectionChange }: Props) {
+export function BoardCanvas({ project, boardId, sync, onSelectionChange, onManageFonts }: Props) {
+  const fonts = useProjectFonts(project);
   const board = project.getBoard(boardId)!;
   const elementsMap = board.get("elements") as ElementsMap;
   const filesMap = board.get("files") as FilesMap;
@@ -332,7 +336,7 @@ export function BoardCanvas({ project, boardId, sync, onSelectionChange }: Props
         ) : (
           <button className="ai-toggle" onClick={() => setAiOpen(true)} title="AI assistant">✨ AI</button>
         )}
-        <ToolsPanel api={api} />
+        <ToolsPanel api={api} fonts={fonts} onManageFonts={onManageFonts} />
       </div>
     )}
     </div>
@@ -358,6 +362,9 @@ export function boardToExcalidrawFile(project: ProjectDoc, boardId: string) {
     .sort(byIndex);
   const files: Record<string, Json> = {};
   (b.get("files") as FilesMap).forEach((f, id) => (files[id] = f));
+  // Imported fonts used on this board travel with it (Tablo reads them back; Excalidraw ignores them)
+  const used = new Set(els.filter((e) => e.type === "text").map((e) => String(e.fontFamily)));
+  const tabloFonts = Array.from(project.fonts.entries()).filter(([id]) => used.has(id)).map(([, f]) => f);
   return {
     type: "excalidraw",
     version: 2,
@@ -365,5 +372,6 @@ export function boardToExcalidrawFile(project: ProjectDoc, boardId: string) {
     elements: els,
     appState: { viewBackgroundColor: "#ffffff", gridSize: null },
     files,
+    ...(tabloFonts.length ? { tabloFonts } : {}),
   };
 }

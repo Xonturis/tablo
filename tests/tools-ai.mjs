@@ -202,6 +202,7 @@ try {
   await p.click("button:has-text('Export frames to PDF…')");
   const [pdfDl] = await Promise.all([p.waitForEvent("download"), p.click(".frame-list li >> nth=0 >> button")]);
   const pdf = readFileSync(await pdfDl.path());
+  await p.click(".modal button:has-text('Close'):not([disabled])");
   // unpack the PDF's compressed streams to look inside
   const raw = pdf.toString("latin1");
   let inside = raw;
@@ -214,6 +215,50 @@ try {
   check("τ, →, ≤, ∑, Ω, ∞, λ, ℝ, ✓, Cyrillic are real text in the PDF", [0x3c4, 0x2192, 0x2264, 0x2211, 0x3a9, 0x221e, 0x3bb, 0x211d, 0x2713, 0x41f].every(mapped),
     [0x3c4, 0x2192, 0x2264, 0x2211, 0x3a9, 0x221e, 0x3bb, 0x211d, 0x2713, 0x41f].filter((c) => !mapped(c)).map((c) => String.fromCodePoint(c)).join(" "));
   check("the line with Chinese and emoji is kept as an image", /\/Subtype \/Image/.test(raw));
+
+  // ---------- Imported fonts: on the board, in PDF exports, in exported boards
+  const exportPdf = async () => {
+    await p.click("button:has-text('Export frames to PDF…')");
+    const [dl] = await Promise.all([p.waitForEvent("download"), p.click(".frame-list li >> nth=0 >> button")]);
+    const r = readFileSync(await dl.path()).toString("latin1");
+    await p.click(".modal button:has-text('Close'):not([disabled])");
+    let inner = r;
+    for (const m of r.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+      try { inner += inflateSync(Buffer.from(m[1], "latin1")).toString("latin1"); } catch { /* not compressed */ }
+    }
+    return { fonts: [...new Set([...r.matchAll(/\/BaseFont \/((?:Tablo-|TabloFont)[\w]+)/g)].map((m) => m[1]))], images: (r.match(/\/Subtype \/Image/g) || []).length, inner };
+  };
+  const setAllFonts = async (label) => {
+    await focusCanvas(); await p.keyboard.press("Escape"); await p.keyboard.press("Control+a"); await sleep(300);
+    const value = await p.$$eval('select[aria-label="Font"] optgroup option', (os, l) => os.find((o) => o.textContent === l)?.value, label);
+    await p.selectOption('select[aria-label="Font"]', value); await sleep(500);
+    await p.keyboard.press("Escape");
+    return value;
+  };
+  await p.click("button:has-text('Fonts…')");
+  await p.setInputFiles('input[aria-label="Font files"]', [join(root, "tests/fixtures/fonts/Caladea-Regular.ttf"), join(root, "tests/fixtures/fonts/Caladea-Regular.woff")]);
+  await p.waitForFunction(() => document.querySelectorAll(".font-list li:not(.empty)").length === 2);
+  check("fonts are added to the project, named from the font file", /Caladea/.test(await p.textContent(".font-list")) && /TrueType/.test(await p.textContent(".font-list")) && /WOFF/.test(await p.textContent(".font-list")));
+  await p.click(".fonts-dialog button:has-text('Close')");
+  const ttfId = await setAllFonts("Caladea");
+  els = await scene();
+  check("texts use the imported font", els.filter((e) => e.type === "text").every((e) => String(e.fontFamily) === ttfId));
+  let out = await exportPdf();
+  check("a TrueType font goes into the PDF as real text, with fallbacks for missing characters", out.fonts.includes(`TabloFont${ttfId}`) && out.fonts.includes("Tablo-Liberation") && /<03c4>/i.test(out.inner), out.fonts.join(", "));
+  await setAllFonts("Caladea Regular");
+  out = await exportPdf();
+  check("a WOFF font keeps its look in the PDF as images", out.fonts.length === 0 && out.images >= 5, `fonts=${out.fonts} images=${out.images}`);
+  // the board file carries its fonts, so it opens with them in another project
+  const [boardDl] = await Promise.all([p.waitForEvent("download"), p.click("button:has-text('Export board')")]);
+  const boardPath = await boardDl.path();
+  const exported = JSON.parse(readFileSync(boardPath, "utf8"));
+  check("exported board carries the fonts it uses", exported.tabloFonts?.length === 1 && exported.tabloFonts[0].name === "Caladea Regular", (exported.tabloFonts || []).map((f) => f.name).join(", "));
+  await p.click("text=← Projects");
+  await p.setInputFiles('.home input[type=file]', { name: "with-fonts.excalidraw", mimeType: "application/json", buffer: readFileSync(boardPath) });
+  await p.waitForSelector(".excalidraw"); await sleep(800);
+  await p.click("button:has-text('Fonts…')");
+  check("importing that board brings its font into the new project", /Caladea Regular[\s\S]*used by 5 texts/.test(await p.textContent(".font-list")), await p.textContent(".font-list"));
+  await p.click(".fonts-dialog button:has-text('Close')");
   check("no page errors", errs.length === 0, errs.join(" | "));
 } finally {
   await b.close();

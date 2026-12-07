@@ -10,6 +10,8 @@ import { BoardErrorBoundary } from "./BoardErrorBoundary";
 import { NetHint, NetSettingsDialog, useNetStatus } from "./NetSettings";
 import { ConnectionMonitor, onNetSettingsChange, resolveRelays } from "../sync/net";
 import { PdfDialog, exportFramesPdf } from "./PdfDialog";
+import { FontsDialog } from "./FontsDialog";
+import { projectFontsReady, watchProjectFonts } from "../board/fonts";
 import { framesForSelection, listFrames } from "../board/pdfExport";
 import { boardScene } from "../board/BoardCanvas";
 
@@ -27,6 +29,7 @@ export function ProjectView({ projectId, boardId }: { projectId: string; boardId
   const [pdfBusy, setPdfBusy] = useState("");
   const [monitor, setMonitor] = useState<ConnectionMonitor | null>(null);
   const [netOpen, setNetOpen] = useState(false);
+  const [fontsOpen, setFontsOpen] = useState(false);
   const [netVersion, setNetVersion] = useState(0);
   useEffect(() => onNetSettingsChange(() => setNetVersion((v) => v + 1)), []);
   const net = useNetStatus(monitor);
@@ -45,13 +48,17 @@ export function ProjectView({ projectId, boardId }: { projectId: string; boardId
         if (!p.name) p.setName(e.name);
         if (p.listBoards().length === 0) p.createBoard("Board 1");
       }
-      setProject(p);
+      // imported fonts first, so texts are measured with the right font
+      return projectFontsReady(p).then(() => alive && setProject(p));
     });
     updateProject(projectId, { openedAt: Date.now() });
     return () => {
       alive = false;
     };
   }, [projectId]);
+
+  // Fonts a collaborator adds later
+  useEffect(() => (project ? watchProjectFonts(project) : undefined), [project]);
 
   // Keep the local project list in step with the shared name
   useEffect(() => {
@@ -84,7 +91,8 @@ export function ProjectView({ projectId, boardId }: { projectId: string; boardId
   }, [project, entry.sharing, entry.secret, projectId, userName, netVersion]);
 
   // Pick a board: the one in the URL, else the first
-  const current = boards.find((b) => b.id === boardId) ? boardId : boards[0]?.id ?? null;
+  // (a board just created or imported may already be in the document before it is in `boards`)
+  const current = boardId && (boards.some((b) => b.id === boardId) || project?.getBoard(boardId)) ? boardId : boards[0]?.id ?? null;
   useEffect(() => {
     // Keep the address bar and the app in step (a stale address made board clicks do nothing)
     if (current && current !== boardId) replaceRoute(`/p/${projectId}/${current}`);
@@ -92,6 +100,7 @@ export function ProjectView({ projectId, boardId }: { projectId: string; boardId
 
   const fileInput = useRef<HTMLInputElement>(null);
   const onSelectionChange = useCallback((ids: string[]) => setSelection(ids), []);
+  const openFonts = useCallback(() => setFontsOpen(true), []);
   useEffect(() => setSelection([]), [current]);
   // Frames the current selection points at (a frame, or elements inside frames)
   const selectedFrames = useMemo(() => {
@@ -235,6 +244,7 @@ export function ProjectView({ projectId, boardId }: { projectId: string; boardId
             </button>
           ) : null}
           <button className="ghost small" onClick={() => setPdfOpen(true)} disabled={!current}>Export frames to PDF…</button>
+          <button className="ghost small" onClick={() => setFontsOpen(true)}>Fonts…</button>
           <button
             className="ghost small"
             onClick={() => download(`${safeFileName(projectName || entry.name)}.tablo.json`, exportProject(project, projectName || entry.name))}
@@ -260,7 +270,7 @@ export function ProjectView({ projectId, boardId }: { projectId: string; boardId
       <main className="canvas">
         {current && project.getBoard(current) ? (
           <BoardErrorBoundary key={current} boardName={boardName}>
-            <BoardCanvas project={project} boardId={current} sync={sync} onSelectionChange={onSelectionChange} />
+            <BoardCanvas project={project} boardId={current} sync={sync} onSelectionChange={onSelectionChange} onManageFonts={openFonts} />
           </BoardErrorBoundary>
         ) : (
           <div className="splash muted">
@@ -278,6 +288,7 @@ export function ProjectView({ projectId, boardId }: { projectId: string; boardId
       </main>
 
       {netOpen && <NetSettingsDialog onClose={() => setNetOpen(false)} />}
+      {fontsOpen && <FontsDialog project={project} userName={userName} onClose={() => setFontsOpen(false)} />}
       {pdfOpen && current && (
         <PdfDialog
           project={project}

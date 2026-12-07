@@ -1,5 +1,6 @@
 import { loadFromBlob } from "@excalidraw/excalidraw";
 import type { ProjectDoc } from "../store/project";
+import { type FontRecord, registerFont } from "./fonts";
 import { boardToExcalidrawFile } from "./BoardCanvas";
 
 type Json = Record<string, unknown>;
@@ -10,7 +11,22 @@ export type ProjectFile = {
   name: string;
   exportedAt: string;
   boards: { name: string; scene: ReturnType<typeof boardToExcalidrawFile> }[];
+  /** fonts imported into the project */
+  fonts?: FontRecord[];
 };
+
+const isFontRecord = (f: unknown): f is FontRecord =>
+  !!f && typeof f === "object" && typeof (f as FontRecord).id === "number" && typeof (f as FontRecord).data === "string" && typeof (f as FontRecord).name === "string";
+
+/** Add fonts that came with an imported file, unless the project already has them. */
+async function addFonts(project: ProjectDoc, fonts: unknown) {
+  if (!Array.isArray(fonts)) return;
+  for (const f of fonts) {
+    if (!isFontRecord(f) || project.fonts.has(String(f.id))) continue;
+    await registerFont(f);
+    project.addFont(f);
+  }
+}
 
 const baseName = (fileName: string) => fileName.replace(/\.(excalidraw|json)$/i, "") || "Imported board";
 
@@ -31,6 +47,11 @@ export async function importBoards(project: ProjectDoc, files: FileList | File[]
   for (const f of Array.from(files)) {
     try {
       const b = await readExcalidrawFile(f);
+      try {
+        await addFonts(project, JSON.parse(await f.text()).tabloFonts);
+      } catch {
+        /* not JSON with fonts: fine */
+      }
       ids.push(project.createBoard(b.name, b.elements, b.files));
     } catch (e) {
       errors.push(`${f.name}: ${(e as Error).message || "not an Excalidraw file"}`);
@@ -46,6 +67,7 @@ export function exportProject(project: ProjectDoc, name: string): ProjectFile {
     name,
     exportedAt: new Date().toISOString(),
     boards: project.listBoards().map((b) => ({ name: b.name, scene: boardToExcalidrawFile(project, b.id) })),
+    fonts: Array.from(project.fonts.values()),
   };
 }
 
@@ -58,7 +80,8 @@ export async function readProjectFile(file: File): Promise<ProjectFile | null> {
   }
 }
 
-export function importProjectFile(project: ProjectDoc, data: ProjectFile) {
+export async function importProjectFile(project: ProjectDoc, data: ProjectFile) {
+  await addFonts(project, data.fonts);
   for (const b of data.boards) {
     project.createBoard(
       b.name,
